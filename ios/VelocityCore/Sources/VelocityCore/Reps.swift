@@ -58,12 +58,15 @@ public enum RepSegmenter {
         let v = kin.v.map { $0 * sign }
         let runs = runsOf(v.map { $0 > vThresh })
 
-        // Merge runs separated by a short gap in which the bar never reversed direction.
+        // Merge runs separated by a short gap in which the bar didn't really reverse: it may wobble
+        // back by tracking jitter (a centimetre or two at a sticking point) but not by more than maxBackM.
         let mergeGap = Stats.pyRound(mergeGapS * kin.fps)
+        let maxBackM = 0.025
         var merged: [(Int, Int)] = []
         for (s, e) in runs {
             if let (_, pe) = merged.last {
-                let gapOK = (pe + 1..<s).allSatisfy { v[$0] > -vThresh }
+                let back = (pe + 1..<s).map { sign * (kin.y[pe] - kin.y[$0]) }.max() ?? 0
+                let gapOK = back <= maxBackM
                 if s - pe - 1 <= mergeGap && gapOK {
                     merged[merged.count - 1].1 = e
                     continue

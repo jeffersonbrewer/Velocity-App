@@ -41,6 +41,7 @@ case "track":
         .split(separator: "\n").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) } ?? []
     let tracker = PlateTracker()
     tracker.alwaysTemplate = ProcessInfo.processInfo.environment["VBT_ALWAYS_TEMPLATE"] == "1"
+    if ProcessInfo.processInfo.environment["VBT_LOG"] == "1" { tracker.log = { print($0) } }
     let start = Date()
     var i = 0
     while true {

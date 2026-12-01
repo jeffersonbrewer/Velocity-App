@@ -20,9 +20,9 @@ enum CircleFit {
     /// Fit a circle to the plate's outer edge with sub-pixel precision. Mirrors tracking.refine_circle:
     /// sample along rays from the approximate center, take the strongest edge on each ray, then
     /// least-squares fit a circle with outlier rejection.
-    static func refine(_ img: GrayImage, x: Double, y: Double, r: Double) -> PlateCircle? {
-        let r0 = 0.75 * r
-        let step = (1.25 * r - r0) / Double(nRadii - 1)
+    static func refine(_ img: GrayImage, x: Double, y: Double, r: Double, band: Double = 0.25) -> PlateCircle? {
+        let r0 = (1 - band) * r
+        let step = ((1 + band) * r - r0) / Double(nRadii - 1)
         var edgeR = [Double](repeating: 0, count: nRays)
         var strength = [Double](repeating: 0, count: nRays)
         var valid = [Bool](repeating: false, count: nRays)
