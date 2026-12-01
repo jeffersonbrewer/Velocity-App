@@ -162,7 +162,8 @@ extension AppModel {
     /// Close today's session: advance the block, and set each accessory's next load from its reps and RIR.
     /// Returns the session's debrief.
     @discardableResult
-    func finishSession(_ plans: [SessionPlan], accessoryLog: [UUID: [AccessorySet]], loadsUsed: [UUID: Double]) -> SessionDebrief? {
+    func finishSession(_ plans: [SessionPlan], accessoryLog: [UUID: [AccessorySet]], loadsUsed: [UUID: Double],
+                       repeatDay: Bool = false) -> SessionDebrief? {
         guard var program, let plan = plans.first else { return nil }
         let readiness = sessionReadiness(plans)
         var debrief = makeDebrief(plan, accessoryLog: accessoryLog)
@@ -170,7 +171,7 @@ extension AppModel {
         debrief.otherLifts = others.isEmpty ? nil : others
         let dayIndex = program.progress.day
         program.log.append(ProgramSessionLog(date: Date(), week: program.progress.week, dayIndex: dayIndex,
-                                             deload: plan.week.isDeload, reading: readiness))
+                                             deload: plan.week.isDeload, reading: readiness, dayName: plan.day.name))
         let u = unit
         if let i = program.days.firstIndex(where: { $0.id == plan.day.id }) {
             var changes: [AccessoryChange] = []
@@ -189,13 +190,45 @@ extension AppModel {
             }
             debrief.accessories = changes
         }
-        program.progress.finishSession(reading: readiness, weeks: program.weeks, daysPerWeek: program.days.count)
+        program.progress.finishSession(reading: readiness, weeks: program.weeks, daysPerWeek: program.days.count, repeatDay: repeatDay)
         self.program = program
         addNext(to: &debrief)
         debriefs.insert(debrief, at: 0)
         Task { await syncCalendar(only: nil) }
         Task { @MainActor in _ = try? await self.backUp() }
         return debrief
+    }
+
+    /// Skip the current session: logged as skipped, no debrief, no effect on readiness or deload checks.
+    func skipSession() {
+        guard var program, let day = program.currentDay else { return }
+        program.log.append(ProgramSessionLog(date: Date(), week: program.progress.week, dayIndex: program.progress.day,
+                                             deload: program.progress.inResponsiveDeload || program.progress.week == program.weeks,
+                                             reading: nil, skipped: true, dayName: day.name))
+        program.progress.skipSession(weeks: program.weeks, daysPerWeek: program.days.count)
+        self.program = program
+        Task { await syncCalendar(only: nil) }
+    }
+
+    enum BreakResume { case pickUp, repeatWeek, calendarWeek }
+
+    /// Answer the return-after-a-break prompt. Upcoming sessions are dated from today, so the block's end moves with it.
+    func resumeAfterBreak(_ choice: BreakResume) {
+        guard var program else { return }
+        switch choice {
+        case .pickUp:
+            program.progress.lastEvent = "Picked up where you left off: week \(program.progress.week), \(program.currentDay?.name ?? "")."
+        case .repeatWeek:
+            let w = program.progress.weekToRepeat
+            program.progress.restart(week: w, weeks: program.weeks, event: "Repeating week \(w) to ease back in after the break.")
+        case .calendarWeek:
+            let w = program.calendarWeek()
+            program.progress.restart(week: w, weeks: program.weeks, event: "Jumped to week \(w) to match the calendar.")
+        }
+        program.breakHandled = Date()
+        program.calendar.moved = [:]
+        self.program = program
+        Task { await syncCalendar(only: nil) }
     }
 
     /// Average change in 1RM that recent working sets imply, when it's large enough to suggest a retest.

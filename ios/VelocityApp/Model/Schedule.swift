@@ -125,12 +125,28 @@ extension AppModel {
         guard let program else { return }
         let sync = program.schedule?.syncCalendar == true
         let all = program.calendar.eventIDs.isEmpty && !sync ? [] : program.upcomingSessions()
+        removeOrphanEvents(keeping: Set(all.map(\.key)))
         let todo = all.filter { s in (keys?.contains(s.key) ?? true) && (sync || program.calendar.eventIDs[s.key] != nil) }
         guard !todo.isEmpty else { return }
         if !CalendarSync.shared.hasAccess {
             guard sync, await CalendarSync.shared.requestAccess() else { return }
         }
         for s in todo where s.date != nil { await upsert(s) }
+    }
+
+    /// Delete Calendar events for sessions that no longer exist: skipped ones, and ones past a shortened block's end.
+    @MainActor
+    private func removeOrphanEvents(keeping: Set<String>) {
+        guard let program, CalendarSync.shared.hasAccess else { return }
+        let prefix = "\(Int(program.startDate.timeIntervalSince1970))-"
+        for (key, id) in program.calendar.eventIDs where !keeping.contains(key) && key.hasPrefix(prefix) {
+            guard let n = Int(key.dropFirst(prefix.count)) else { continue }
+            let gone = n >= program.log.count || program.log[n].skipped == true
+            if gone {
+                CalendarSync.shared.remove(id: id)
+                self.program?.calendar.eventIDs[key] = nil
+            }
+        }
     }
 
     @MainActor
@@ -173,6 +189,11 @@ final class CalendarSync {
         if hasAccess { return true }
         let ok = (try? await store.requestFullAccessToEvents()) ?? false
         return ok
+    }
+
+    func remove(id: String) {
+        guard hasAccess, let e = store.event(withIdentifier: id) else { return }
+        try? store.remove(e, span: .thisEvent, commit: true)
     }
 
     /// Create or update an event; returns its identifier.

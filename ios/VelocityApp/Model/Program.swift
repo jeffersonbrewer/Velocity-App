@@ -38,6 +38,10 @@ struct ProgramSessionLog: Codable, Hashable, Identifiable {
     var dayIndex: Int
     var deload: Bool
     var reading: Readiness?
+    /// True for a skipped session (no training, no debrief). Optional so older program files still load.
+    var skipped: Bool?
+    /// The day's name when it was logged, so history reads right after days are added or removed.
+    var dayName: String?
 }
 
 /// A training block: weeks of sessions, each day with its own goal (undulating), the last week a deload.
@@ -53,9 +57,27 @@ struct Program: Codable, Hashable {
     /// Sessions moved by hand and Calendar events, by planned-session key.
     /// (Optional so program files saved before v0.15 still load.)
     var calendarState: SessionCalendar?
+    /// When the lifter last answered the return-after-a-break prompt.
+    var breakHandled: Date?
     var calendar: SessionCalendar {
         get { calendarState ?? SessionCalendar() }
         set { calendarState = newValue }
+    }
+
+    /// Days since the last session (or the block's start), when it's long enough to ask how to resume.
+    func breakDays(now: Date = Date(), minimum: Int = 8) -> Int? {
+        guard !progress.finished, !progress.retestDue, !days.isEmpty else { return nil }
+        let last = log.last(where: { $0.skipped != true })?.date ?? startDate
+        if let h = breakHandled, h >= last { return nil }
+        let cal = Calendar.current
+        let n = cal.dateComponents([.day], from: cal.startOfDay(for: last), to: cal.startOfDay(for: now)).day ?? 0
+        return n >= minimum ? n : nil
+    }
+
+    /// The block week that matches the calendar, counted from the block's start.
+    func calendarWeek(now: Date = Date()) -> Int {
+        let n = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: startDate), to: now).day ?? 0
+        return min(max(n / 7 + 1, 1), weeks)
     }
 
     var currentDay: ProgramDay? { progress.finished || days.isEmpty ? nil : days[min(progress.day, days.count - 1)] }

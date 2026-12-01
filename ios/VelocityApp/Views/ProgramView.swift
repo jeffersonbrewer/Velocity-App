@@ -10,6 +10,7 @@ struct ProgramView: View {
     @State private var testingExercise: String?
     @State private var confirmEnd = false
     @State private var showAllDebriefs = false
+    @State private var confirmSkip = false
 
     private var unit: WeightUnit { WeightUnit(rawValue: unitRaw) ?? .lb }
 
@@ -44,6 +45,11 @@ struct ProgramView: View {
             .sheet(isPresented: $building) { BlockBuilderView(existing: model.program) }
             .sheet(item: Binding(get: { testingExercise.map(IdentifiedString.init) }, set: { testingExercise = $0?.value })) { item in
                 ProfileTestSetupView(exerciseID: item.value)
+            }
+            .confirmationDialog("Skip this session?", isPresented: $confirmSkip, titleVisibility: .visible) {
+                Button("Skip session") { model.skipSession() }
+            } message: {
+                Text("The program moves to the next session. Nothing is recorded for it, and it doesn't count toward readiness or deloads.")
             }
             .confirmationDialog("End this block?", isPresented: $confirmEnd, titleVisibility: .visible) {
                 Button("End block", role: .destructive) { model.program = nil }
@@ -96,6 +102,7 @@ struct ProgramView: View {
                     .buttonStyle(.borderedProminent)
             }
         } else {
+            if let gap = program.breakDays() { breakCard(program, days: gap) }
             todayCard(program)
         }
 
@@ -163,7 +170,44 @@ struct ProgramView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
+                Button("Skip this session") { confirmSkip = true }
+                    .font(.subheadline).frame(maxWidth: .infinity)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func resumeButton(_ title: String, prominent: Bool, action: @escaping () -> Void) -> some View {
+        if prominent {
+            Button(action: action) { Text(title).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+        } else {
+            Button(action: action) { Text(title).frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+        }
+    }
+
+    /// After 8+ days off: pick up, repeat a week, or jump to the calendar's week.
+    private func breakCard(_ program: Program, days: Int) -> some View {
+        let prog = program.progress
+        let repeatWeek = prog.weekToRepeat
+        let calWeek = program.calendarWeek()
+        return Card {
+            Text("Welcome back").font(.headline)
+            Text("It's been \(days) days since your last session. How do you want to carry on? Upcoming sessions are planned from today, so the block's end moves with it.")
+                .font(.subheadline).foregroundStyle(Theme.muted)
+            resumeButton("Pick up where I left off (week \(prog.week), \(program.currentDay?.name ?? ""))", prominent: days < 10) {
+                model.resumeAfterBreak(.pickUp)
+            }
+            resumeButton("Repeat week \(repeatWeek)\(days >= 10 ? " (recommended)" : "")", prominent: days >= 10) {
+                model.resumeAfterBreak(.repeatWeek)
+            }
+            if calWeek > prog.week {
+                resumeButton("Jump to this calendar week (week \(calWeek))", prominent: false) {
+                    model.resumeAfterBreak(.calendarWeek)
+                }
+            }
+            Text(days >= 10 ? "After 10 or more days off, repeating a week lets you ease back in before loads go up again."
+                            : "Readiness at your next warm-up adjusts the day's load either way.")
+                .font(.caption).foregroundStyle(Theme.muted)
         }
     }
 

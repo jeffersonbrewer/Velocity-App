@@ -63,7 +63,8 @@ struct WeekScheduleCard: View {
                 .frame(minHeight: 28)
             }
             ForEach(done) { log in
-                sessionRow(date: date, day: program.days[safe: log.dayIndex], status: "Done", color: Theme.good)
+                sessionRow(date: date, day: program.days[safe: log.dayIndex], name: log.dayName,
+                           status: log.skipped == true ? "Skipped" : "Done", color: log.skipped == true ? Theme.muted : Theme.good)
             }
             ForEach(planned) { s in
                 Button { moving = s } label: {
@@ -75,7 +76,7 @@ struct WeekScheduleCard: View {
                 .buttonStyle(.plain)
             }
         }
-        Text("Tap a session to move it. Later sessions keep their order; the plan doesn't skip a session you miss, it moves it to your next training day.")
+        Text("Tap a session to move it. Later sessions keep their order; the plan doesn't skip a session you miss, it moves it to your next training day. To drop one, use Skip this session.")
             .font(.caption).foregroundStyle(Theme.muted)
         HStack {
             Button {
@@ -97,12 +98,14 @@ struct WeekScheduleCard: View {
         if let added { Label(added, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(Theme.good) }
     }
 
-    private func sessionRow(date: Date, day: ProgramDay?, status: String, color: Color, icon: String? = nil) -> some View {
-        HStack(spacing: 12) {
+    private func sessionRow(date: Date, day dayAtIndex: ProgramDay?, name: String? = nil, status: String, color: Color, icon: String? = nil) -> some View {
+        // A logged day keeps its own name if the days were changed since.
+        let day = name == nil || dayAtIndex?.name == name ? dayAtIndex : nil
+        return HStack(spacing: 12) {
             Text(date.formatted(.dateTime.weekday(.abbreviated).day())).font(.subheadline.weight(.semibold))
                 .frame(width: 64, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
-                Text(day?.name ?? "Session").font(.subheadline.weight(.semibold))
+                Text(day?.name ?? name ?? "Session").font(.subheadline.weight(.semibold))
                 if let day {
                     Text(day.extras.isEmpty ? "\(day.liftNames) · \(day.goal.rawValue)" : day.liftNames)
                         .font(.caption).foregroundStyle(Theme.muted)

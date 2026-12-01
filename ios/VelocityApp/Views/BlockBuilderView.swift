@@ -8,6 +8,8 @@ struct BlockBuilderView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.unit) private var unitRaw = WeightUnit.lb.rawValue
     @State private var program = Program(days: [])
+    @State private var choosingDrop = false
+    @State private var dropping: ProgramDay?
 
     private var unit: WeightUnit { WeightUnit(rawValue: unitRaw) ?? .lb }
     private let programmable = ExerciseCatalog.all
@@ -19,11 +21,17 @@ struct BlockBuilderView: View {
                     Stepper(value: $program.weeks, in: 3...10) {
                         HStack { Text("Weeks"); Spacer(); Text("\(program.weeks)").monospacedDigit() }
                     }
-                    Stepper(value: Binding(get: { program.days.count }, set: resizeDays), in: 1...4) {
+                    Stepper(value: Binding(get: { program.days.count }, set: { n in
+                        if existing != nil && n < program.days.count { choosingDrop = true } else { resizeDays(n) }
+                    }), in: 1...4) {
                         HStack { Text("Sessions per week"); Spacer(); Text("\(program.days.count)").monospacedDigit() }
                     }
                 } header: { Text("Block") } footer: {
-                    Text("The last week is always a deload, followed by a profile test. Each day can have its own goal.")
+                    if existing != nil {
+                        Text("You stay in week \(program.progress.week). A day you add starts this week; when you drop a day you can move its lift onto another day. The last week is always a deload.")
+                    } else {
+                        Text("The last week is always a deload, followed by a profile test. Each day can have its own goal.")
+                    }
                 }
 
                 balanceSection
@@ -57,10 +65,26 @@ struct BlockBuilderView: View {
                             day.accessories = AccessoryLibrary.fill(day, in: program.days, unit: unit)
                         }
                         .font(.subheadline)
+                        if existing != nil && program.days.count > 1 {
+                            Button("Drop this day", role: .destructive) { dropping = day }
+                                .font(.subheadline)
+                        }
                     } header: { Text(day.name.isEmpty ? "Day" : day.name) } footer: {
                         Text("Suggestions put one accessory on the main lift's pattern and fill the rest from the patterns your week covers least, including combos. Each set logs reps and RIR; the next load is set from them. Leave a start load at 0 to find it in the first session.")
                     }
                 }
+            }
+            .confirmationDialog("Which day do you want to drop?", isPresented: $choosingDrop, titleVisibility: .visible) {
+                ForEach(program.days) { d in Button("\(d.name): \(d.liftNames)") { dropping = d } }
+            }
+            .confirmationDialog("Drop \(dropping?.name ?? "this day")?", isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }),
+                                titleVisibility: .visible, presenting: dropping) { d in
+                ForEach(program.days.filter { $0.id != d.id && $0.extras.count < 2 }) { other in
+                    Button("Move \(d.liftNames) to \(other.name) as a second lift") { drop(d, moveTo: other.id) }
+                }
+                Button("Just drop the day", role: .destructive) { drop(d, moveTo: nil) }
+            } message: { d in
+                Text("\(d.name) has \(d.liftNames). You can keep training it by adding it to another day, after that day's main lift.")
             }
             .scrollDismissesKeyboard(.interactively)
             .keyboardDoneButton()
@@ -129,12 +153,26 @@ struct BlockBuilderView: View {
         }
     }
 
+    /// Remove a day mid-block, keeping the lifter's place, and optionally move its lifts onto another day.
+    private func drop(_ d: ProgramDay, moveTo target: UUID?) {
+        guard let i = program.days.firstIndex(where: { $0.id == d.id }) else { return }
+        if let target, let t = program.days.firstIndex(where: { $0.id == target }) {
+            for lift in d.lifts where program.days[t].extras.count < 2 && !program.days[t].lifts.contains(where: { $0.exerciseID == lift.exerciseID }) {
+                program.days[t].extras.append(MainLift(exerciseID: lift.exerciseID, goal: lift.goal))
+            }
+        }
+        program.days.remove(at: i)
+        program.progress.removeDay(at: i, newDaysPerWeek: program.days.count, weeks: program.weeks)
+        dropping = nil
+    }
+
     private func resizeDays(_ n: Int) {
-        let names = ["Day A", "Day B", "Day C", "Day D"]
+        let names = ["Day A", "Day B", "Day C", "Day D", "Day E"]
         while program.days.count < n {
             let last = program.days.last
             let ex = last?.mainExerciseID ?? programmable[0].id, goal = last?.goal ?? .maxStrength
-            var day = ProgramDay(name: names[program.days.count], mainExerciseID: ex, goal: goal)
+            let name = names.first { nm in !program.days.contains { $0.name == nm } } ?? "Day \(program.days.count + 1)"
+            var day = ProgramDay(name: name, mainExerciseID: ex, goal: goal)
             day.accessories = AccessoryLibrary.fill(day, in: program.days + [day], unit: unit)
             program.days.append(day)
         }

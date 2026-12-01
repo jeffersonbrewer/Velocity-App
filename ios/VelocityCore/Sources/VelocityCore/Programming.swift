@@ -337,8 +337,9 @@ public struct BlockProgress: Codable, Hashable, Sendable {
 
     public var inResponsiveDeload: Bool { deloadSessionsLeft > 0 }
 
-    /// Record a finished session and its main-lift readiness reading.
-    public mutating func finishSession(reading: Readiness?, weeks: Int, daysPerWeek: Int) {
+    /// Record a finished session and its main-lift readiness reading. With `repeatDay`, the session counts
+    /// (readiness, deloads) but the next session is the same day again, so the block runs one session longer.
+    public mutating func finishSession(reading: Readiness?, weeks: Int, daysPerWeek: Int, repeatDay: Bool = false) {
         lastEvent = nil
         if let r = reading { recentReadings = Array((recentReadings + [r]).suffix(2)) }
 
@@ -362,7 +363,8 @@ public struct BlockProgress: Codable, Hashable, Sendable {
             return
         }
 
-        step(weeks: weeks, daysPerWeek: daysPerWeek)
+        if repeatDay { lastEvent = "Next session repeats the same day." }
+        else { step(weeks: weeks, daysPerWeek: daysPerWeek) }
         guard !finished else { return }
 
         // Two Down (or Well down) sessions in a row suggest a deload.
@@ -376,6 +378,44 @@ public struct BlockProgress: Codable, Hashable, Sendable {
                 deloadSessionsDone = 0
                 lastEvent = "Two Down sessions in a row: the next 2 sessions are deload sessions."
             }
+        }
+    }
+
+    /// Skip a session: move to the next one without counting it toward readiness or deloads.
+    /// A skipped responsive-deload session still uses up one of the deload sessions.
+    public mutating func skipSession(weeks: Int, daysPerWeek: Int) {
+        lastEvent = "Session skipped."
+        if inResponsiveDeload {
+            deloadSessionsLeft -= 1
+            if deloadSessionsLeft == 0 { deloadSessionsDone = 0; recentReadings = [] }
+            return
+        }
+        step(weeks: weeks, daysPerWeek: daysPerWeek)
+    }
+
+    /// Start a week over from its first day, after a break. Clears a responsive deload in progress and
+    /// the readings behind it, since a break is its own rest. The week is capped at the deload week.
+    public mutating func restart(week w: Int, weeks: Int, event: String) {
+        week = min(max(w, 1), weeks)
+        day = 0
+        deloadSessionsLeft = 0; deloadSessionsDone = 0
+        recentReadings = []
+        finished = false; retestDue = false
+        lastEvent = event
+    }
+
+    /// The week to repeat after a break: the week just finished when the current one hasn't started,
+    /// otherwise the current week from its first day.
+    public var weekToRepeat: Int { day == 0 ? max(week - 1, 1) : week }
+
+    /// Keep the place in the block when a day is removed mid-block. Days before the removed one shift down;
+    /// if the removed day was the last one left this week, the week is done.
+    public mutating func removeDay(at index: Int, newDaysPerWeek n: Int, weeks: Int) {
+        if index < day { day -= 1 }
+        if day >= n {
+            day = 0
+            week += 1
+            if week > weeks { week = weeks; finished = true; retestDue = true; lastEvent = "Block finished. Time for a profile test." }
         }
     }
 

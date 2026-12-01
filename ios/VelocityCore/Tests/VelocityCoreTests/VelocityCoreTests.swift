@@ -549,4 +549,35 @@ final class LiveSettleTests: XCTestCase {
         XCTAssertLessThan(t - end, 3.6)
         XCTAssertEqual(live.reps.count, 2, "jitter is not a rep")
     }
+
+    func testSkipRepeatRestartAndRemoveDay() {
+        var b = BlockProgress()
+        b.skipSession(weeks: 5, daysPerWeek: 3)
+        XCTAssertEqual(b.day, 1); XCTAssertTrue(b.recentReadings.isEmpty)
+        b.finishSession(reading: .down, weeks: 5, daysPerWeek: 3, repeatDay: true)
+        XCTAssertEqual(b.week, 1); XCTAssertEqual(b.day, 1, "repeat stays on the same day")
+        b.skipSession(weeks: 5, daysPerWeek: 3)                       // skip doesn't add a Down reading
+        b.finishSession(reading: .down, weeks: 5, daysPerWeek: 3)     // second Down in a row -> deload
+        XCTAssertTrue(b.inResponsiveDeload)
+        b.skipSession(weeks: 5, daysPerWeek: 3)                       // a skipped deload session is used up
+        XCTAssertEqual(b.deloadSessionsLeft, 1)
+
+        // Break: week 3 started -> repeat week 3; week 3 not started -> repeat week 2.
+        var c = BlockProgress(); c.week = 3; c.day = 1
+        XCTAssertEqual(c.weekToRepeat, 3)
+        c.day = 0
+        XCTAssertEqual(c.weekToRepeat, 2)
+        c.deloadSessionsLeft = 2
+        c.restart(week: 9, weeks: 5, event: "x")
+        XCTAssertEqual(c.week, 5); XCTAssertEqual(c.day, 0); XCTAssertFalse(c.inResponsiveDeload)
+
+        // Remove a day mid-block: A,B,C at day C -> drop B -> day index 1 (C).
+        var d = BlockProgress(); d.week = 3; d.day = 2
+        d.removeDay(at: 1, newDaysPerWeek: 2, weeks: 5)
+        XCTAssertEqual(d.week, 3); XCTAssertEqual(d.day, 1)
+        // At day C, drop C itself -> week done.
+        var e = BlockProgress(); e.week = 3; e.day = 2
+        e.removeDay(at: 2, newDaysPerWeek: 2, weeks: 5)
+        XCTAssertEqual(e.week, 4); XCTAssertEqual(e.day, 0)
+    }
 }
