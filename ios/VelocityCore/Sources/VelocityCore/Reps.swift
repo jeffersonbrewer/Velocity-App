@@ -64,9 +64,12 @@ public enum RepSegmenter {
         let maxBackM = 0.025
         var merged: [(Int, Int)] = []
         for (s, e) in runs {
-            if let (_, pe) = merged.last {
+            if let (ps, pe) = merged.last {
                 let back = (pe + 1..<s).map { sign * (kin.y[pe] - kin.y[$0]) }.max() ?? 0
-                let gapOK = back <= maxBackM
+                // Only a movement already well under way rides through a wobble; a small bump first
+                // (taking the slack out of the bar) stays separate so it doesn't stretch the rep.
+                let underWay = sign * (kin.y[pe] - kin.y[ps]) >= 0.5 * minRom
+                let gapOK = underWay ? back <= maxBackM : (pe + 1..<s).allSatisfy { v[$0] > -vThresh }
                 if s - pe - 1 <= mergeGap && gapOK {
                     merged[merged.count - 1].1 = e
                     continue
