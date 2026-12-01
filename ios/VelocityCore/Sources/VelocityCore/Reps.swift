@@ -82,9 +82,11 @@ public enum RepSegmenter {
         let n = v.count
         for (s0, e0) in merged {
             var s = s0, e = e0
-            // Extend to the zero crossings so the phase covers the whole movement.
-            while s > 0 && v[s - 1] > 0 { s -= 1 }
-            while e < n - 1 && v[e + 1] > 0 { e += 1 }
+            // Extend to where the bar starts and stops moving, so the phase covers the whole movement.
+            // A small floor instead of zero keeps sub-pixel jitter while the bar rests from stretching it.
+            let floor = 0.2 * vThresh
+            while s > 0 && v[s - 1] > floor { s -= 1 }
+            while e < n - 1 && v[e + 1] > floor { e += 1 }
             if sign * (kin.y[e] - kin.y[s]) >= minRom { out.append(Phase(start: s, end: e)) }
         }
         return out
