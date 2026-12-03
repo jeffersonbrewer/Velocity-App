@@ -199,7 +199,8 @@ public enum Prescriber {
         sets = max(1, sets)
         let zoneLow = line?.velocity(atLoad: week.pctHigh * oneRmKg * (1 + change))
         let zoneHigh = line?.velocity(atLoad: week.pctLow * oneRmKg * (1 + change))
-        let sessionCap = (template.sessionRepCapLow + template.sessionRepCapHigh) / 2
+        // The session cap is every planned set at its per-set cap (user decision 2026-12-02); velocity loss usually ends sets sooner.
+        let sessionCap = sets * template.repCapPerSet
         return MainLiftPrescription(goal: goal, week: week, plannedLoadKg: planned, loadKg: load,
                                     targetVelocity: line?.velocity(atLoad: load), zoneLow: zoneLow, zoneHigh: zoneHigh,
                                     sets: sets, repCapPerSet: template.repCapPerSet, sessionRepCap: sessionCap,
