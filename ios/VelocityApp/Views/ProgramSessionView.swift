@@ -85,10 +85,7 @@ struct ProgramSessionView: View {
                         finished = model.finishSession(plans, accessoryLog: accessoryLog, loadsUsed: accessoryLoad)?.id
                         if finished == nil { dismiss() }
                     }
-                    Button("Finish and repeat \(day.name) next time") {
-                        finished = model.finishSession(plans, accessoryLog: accessoryLog, loadsUsed: accessoryLoad, repeatDay: true)?.id
-                        if finished == nil { dismiss() }
-                    }
+
                 } message: {
                     let missing = plans.filter { $0.setCount == 0 }.map { $0.lift.name.lowercased() }
                     if !missing.isEmpty {

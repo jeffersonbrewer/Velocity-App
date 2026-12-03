@@ -148,6 +148,7 @@ struct ProgramView: View {
             }
             if let day = program.currentDay {
                 Text("\(day.name): \(day.liftNames)").font(.title3.weight(.bold))
+                daySwitcher(program)
                 Text(day.lifts.map(\.goal.rawValue).joined(separator: " + ")).foregroundStyle(Theme.muted)
                 if let blocked = day.lifts.first(where: { model.programBlocker($0.exerciseID) != nil }),
                    let why = model.programBlocker(blocked.exerciseID) {
@@ -182,6 +183,34 @@ struct ProgramView: View {
             Button(action: action) { Text(title).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
         } else {
             Button(action: action) { Text(title).frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+        }
+    }
+
+    /// Today's day: the plan's next by default, or another day of this week.
+    @ViewBuilder
+    private func daySwitcher(_ program: Program) -> some View {
+        if program.days.count > 1 && !program.progress.inResponsiveDeload {
+            let prog = program.progress
+            Menu {
+                ForEach(Array(program.days.enumerated()), id: \.offset) { i, d in
+                    Button {
+                        model.program?.chosenDay = i == prog.day ? nil : i
+                    } label: {
+                        let tag = i == prog.day ? " (recommended)" : prog.isDone(i) ? " (done this week: extra session)" : ""
+                        if i == program.sessionDayIndex { Label("\(d.name): \(d.liftNames)\(tag)", systemImage: "checkmark") }
+                        else { Text("\(d.name): \(d.liftNames)\(tag)") }
+                    }
+                }
+            } label: {
+                Label(program.chosenDay == nil ? "Recommended. Choose another day" : "Changed from \(program.recommendedDay?.name ?? "the plan"). Choose again",
+                      systemImage: "arrow.triangle.swap")
+                    .font(.subheadline)
+            }
+            if let c = program.chosenDay, c != prog.day {
+                Text(prog.isDone(c) ? "\(program.days[c].name) is already done this week, so this is an extra session. \(program.recommendedDay?.name ?? "") stays next."
+                                    : "\(program.days[c].name) counts for this week; \(program.recommendedDay?.name ?? "") stays next.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
         }
     }
 

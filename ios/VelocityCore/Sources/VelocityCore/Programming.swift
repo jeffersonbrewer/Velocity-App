@@ -207,17 +207,23 @@ public enum Prescriber {
                                     minLoadKg: planned * 0.95, maxLoadKg: planned * 1.05, notes: notes)
     }
 
-    /// The next set's load from the first rep of the set just done: one load step up if it was
-    /// faster than the zone, down if slower, kept within ±5% of the planned load.
-    public static func nextLoad(after loadKg: Double, firstRepMV: Double, prescription p: MainLiftPrescription,
-                                stepKg: Double) -> (loadKg: Double, reason: String?) {
+    /// The next set's load from the set just done, judged on its fastest rep among the first three
+    /// (a slow first rep is common and not a reason to change load): one load step up if that rep was
+    /// faster than the zone, down if slower. Also down when velocity loss hit the cutoff before half
+    /// the planned reps. Kept within ±5% of the planned load.
+    public static func nextLoad(after loadKg: Double, repMVs: [Double], velocityLossPct: Double? = nil,
+                                prescription p: MainLiftPrescription, stepKg: Double) -> (loadKg: Double, reason: String?) {
         var next = loadKg
         var reason: String?
-        guard let zoneLow = p.zoneLow, let zoneHigh = p.zoneHigh else { return (loadKg, nil) }
-        if firstRepMV > zoneHigh {
-            next = loadKg + stepKg; reason = "First rep was faster than the zone, so the load goes up."
-        } else if firstRepMV < zoneLow {
-            next = loadKg - stepKg; reason = "First rep was slower than the zone, so the load comes down."
+        guard let zoneLow = p.zoneLow, let zoneHigh = p.zoneHigh, !repMVs.isEmpty else { return (loadKg, nil) }
+        let best = repMVs.prefix(3).max()!
+        let earlyLoss = (velocityLossPct ?? 0) >= p.lossCutoffPct && Double(repMVs.count) < Double(p.repCapPerSet) / 2
+        if best > zoneHigh {
+            next = loadKg + stepKg; reason = "Your fastest early rep was above the zone, so the load goes up."
+        } else if best < zoneLow {
+            next = loadKg - stepKg; reason = "Even your fastest early rep was below the zone, so the load comes down."
+        } else if earlyLoss {
+            next = loadKg - stepKg; reason = "Velocity loss hit the cutoff early in the set, so the load comes down."
         }
         if next > p.maxLoadKg + 1e-6 || next < p.minLoadKg - 1e-6 {
             next = loadKg
@@ -332,15 +338,38 @@ public struct BlockProgress: Codable, Hashable, Sendable {
     public var finished = false
     public var retestDue = false
     public var lastEvent: String?
+    /// Days of the current week done out of order, ahead of `day`. (Optional so older files still load.)
+    public var doneDays: [Int]?
 
     public init() {}
+
+    /// Whether a day of the current week has been done.
+    public func isDone(_ i: Int) -> Bool { i < day || (doneDays ?? []).contains(i) }
 
     public var inResponsiveDeload: Bool { deloadSessionsLeft > 0 }
 
     /// Record a finished session and its main-lift readiness reading. With `repeatDay`, the session counts
     /// (readiness, deloads) but the next session is the same day again, so the block runs one session longer.
-    public mutating func finishSession(reading: Readiness?, weeks: Int, daysPerWeek: Int, repeatDay: Bool = false) {
+    ///
+    /// `dayIndex` is the day actually done when the lifter chose one other than the recommended `day`:
+    /// a later day not yet done counts for this week and the recommended day stays next; a day already
+    /// done this week is an extra session (like `repeatDay`).
+    public mutating func finishSession(reading: Readiness?, weeks: Int, daysPerWeek: Int, repeatDay: Bool = false,
+                                       dayIndex: Int? = nil) {
         lastEvent = nil
+        if let i = dayIndex, i != day, !inResponsiveDeload {
+            if isDone(i) {
+                finishSession(reading: reading, weeks: weeks, daysPerWeek: daysPerWeek, repeatDay: true)
+                if lastEvent == nil || lastEvent == "Next session repeats the same day." {
+                    lastEvent = "Extra session done; the plan's next session stays the same."
+                }
+            } else {
+                doneDays = Array(Set((doneDays ?? []) + [i])).sorted()
+                if let r = reading { recentReadings = Array((recentReadings + [r]).suffix(2)) }
+                checkDown(weeks: weeks)
+            }
+            return
+        }
         if let r = reading { recentReadings = Array((recentReadings + [r]).suffix(2)) }
 
         if inResponsiveDeload {
@@ -366,12 +395,16 @@ public struct BlockProgress: Codable, Hashable, Sendable {
         if repeatDay { lastEvent = "Next session repeats the same day." }
         else { step(weeks: weeks, daysPerWeek: daysPerWeek) }
         guard !finished else { return }
+        checkDown(weeks: weeks)
+    }
 
-        // Two Down (or Well down) sessions in a row suggest a deload.
+    /// Two Down (or Well down) sessions in a row suggest a deload.
+    private mutating func checkDown(weeks: Int) {
+        guard !finished else { return }
         if recentReadings.count == 2 && recentReadings.allSatisfy(\.isDown) && week < weeks {
             recentReadings = []
             if week >= weeks - 2 {
-                week = weeks; day = 0
+                week = weeks; day = 0; doneDays = nil
                 lastEvent = "Two Down sessions in a row near the end of the block: the planned deload starts now."
             } else {
                 deloadSessionsLeft = 2
@@ -398,6 +431,7 @@ public struct BlockProgress: Codable, Hashable, Sendable {
     public mutating func restart(week w: Int, weeks: Int, event: String) {
         week = min(max(w, 1), weeks)
         day = 0
+        doneDays = nil
         deloadSessionsLeft = 0; deloadSessionsDone = 0
         recentReadings = []
         finished = false; retestDue = false
@@ -411,6 +445,7 @@ public struct BlockProgress: Codable, Hashable, Sendable {
     /// Keep the place in the block when a day is removed mid-block. Days before the removed one shift down;
     /// if the removed day was the last one left this week, the week is done.
     public mutating func removeDay(at index: Int, newDaysPerWeek n: Int, weeks: Int) {
+        doneDays = nil
         if index < day { day -= 1 }
         if day >= n {
             day = 0
@@ -421,8 +456,11 @@ public struct BlockProgress: Codable, Hashable, Sendable {
 
     private mutating func step(weeks: Int, daysPerWeek: Int) {
         day += 1
+        // Days already done out of order this week are passed over.
+        while day < daysPerWeek, (doneDays ?? []).contains(day) { day += 1 }
         if day >= daysPerWeek {
             day = 0
+            doneDays = nil
             week += 1
             if week > weeks {
                 week = weeks; finished = true; retestDue = true

@@ -224,7 +224,7 @@ final class ProgrammingTests: XCTestCase {
                                          line: nil, readiness: nil, round: round)
         XCTAssertEqual(manual.loadKg, 145)
         XCTAssertNil(manual.zoneLow)
-        XCTAssertEqual(Prescriber.nextLoad(after: 145, firstRepMV: 0.9, prescription: manual, stepKg: 2.5).loadKg, 145)
+        XCTAssertEqual(Prescriber.nextLoad(after: 145, repMVs: [0.9], prescription: manual, stepKg: 2.5).loadKg, 145)
         let down = Prescriber.mainLift(goal: .maxStrength, template: .default(.maxStrength), week: week, oneRmKg: 170,
                                        line: line, readiness: .down, round: round)
         XCTAssertEqual(down.loadKg, 137.5)
@@ -248,10 +248,18 @@ final class ProgrammingTests: XCTestCase {
         let week = WeekPlan(pctLow: 0.84, pctHigh: 0.86, lossCutoffPct: 20, sets: 4, isDeload: false)
         let p = Prescriber.mainLift(goal: .maxStrength, template: .default(.maxStrength), week: week, oneRmKg: 170,
                                     line: line, readiness: nil, round: round)
-        XCTAssertEqual(Prescriber.nextLoad(after: 145, firstRepMV: 0.60, prescription: p, stepKg: 2.5).loadKg, 147.5)
-        XCTAssertEqual(Prescriber.nextLoad(after: 152.5, firstRepMV: 0.60, prescription: p, stepKg: 2.5).loadKg, 152.5)
-        XCTAssertEqual(Prescriber.nextLoad(after: 145, firstRepMV: 0.30, prescription: p, stepKg: 2.5).loadKg, 142.5)
-        XCTAssertEqual(Prescriber.nextLoad(after: 145, firstRepMV: 0.46, prescription: p, stepKg: 2.5).loadKg, 145)
+        XCTAssertEqual(Prescriber.nextLoad(after: 145, repMVs: [0.60], prescription: p, stepKg: 2.5).loadKg, 147.5)
+        XCTAssertEqual(Prescriber.nextLoad(after: 152.5, repMVs: [0.60], prescription: p, stepKg: 2.5).loadKg, 152.5)
+        XCTAssertEqual(Prescriber.nextLoad(after: 145, repMVs: [0.30], prescription: p, stepKg: 2.5).loadKg, 142.5)
+        XCTAssertEqual(Prescriber.nextLoad(after: 145, repMVs: [0.46], prescription: p, stepKg: 2.5).loadKg, 145)
+        // A slow first rep alone doesn't drop the load when the next reps are in the zone.
+        XCTAssertEqual(Prescriber.nextLoad(after: 145, repMVs: [0.30, 0.46, 0.45, 0.42], prescription: p, stepKg: 2.5).loadKg, 145)
+        // Only the first three reps count.
+        XCTAssertEqual(Prescriber.nextLoad(after: 145, repMVs: [0.30, 0.31, 0.30, 0.60], prescription: p, stepKg: 2.5).loadKg, 142.5)
+        // Loss cutoff hit after 1 rep of a 5-rep cap: down.
+        if p.repCapPerSet >= 3 {
+            XCTAssertEqual(Prescriber.nextLoad(after: 145, repMVs: [0.46], velocityLossPct: p.lossCutoffPct + 1, prescription: p, stepKg: 2.5).loadKg, 142.5)
+        }
     }
 
     func testResponsiveDeloadAndSkipAhead() {
@@ -579,5 +587,19 @@ final class LiveSettleTests: XCTestCase {
         var e = BlockProgress(); e.week = 3; e.day = 2
         e.removeDay(at: 2, newDaysPerWeek: 2, weeks: 5)
         XCTAssertEqual(e.week, 4); XCTAssertEqual(e.day, 0)
+    }
+
+    func testChooseAnotherDay() {
+        var b = BlockProgress()                                     // A, B, C; A recommended
+        b.finishSession(reading: nil, weeks: 5, daysPerWeek: 3, dayIndex: 2)   // do C first
+        XCTAssertEqual(b.day, 0); XCTAssertTrue(b.isDone(2))
+        b.finishSession(reading: nil, weeks: 5, daysPerWeek: 3)                // A
+        XCTAssertEqual(b.day, 1)
+        b.finishSession(reading: nil, weeks: 5, daysPerWeek: 3)                // B -> C already done -> week 2
+        XCTAssertEqual(b.week, 2); XCTAssertEqual(b.day, 0); XCTAssertNil(b.doneDays)
+        b.finishSession(reading: nil, weeks: 5, daysPerWeek: 3)                // A
+        b.finishSession(reading: .normal, weeks: 5, daysPerWeek: 3, dayIndex: 0) // A again: extra
+        XCTAssertEqual(b.week, 2); XCTAssertEqual(b.day, 1)
+        XCTAssertEqual(b.recentReadings.count, 1)
     }
 }

@@ -12,6 +12,7 @@ struct DebriefView: View {
     @State private var scheduling: PlannedSession?
     @State private var calendarRefused = false
     @State private var refresh = 0
+    @State private var sharing: [Any]?
 
     private var unit: WeightUnit { WeightUnit(rawValue: unitRaw) ?? .lb }
 
@@ -26,6 +27,23 @@ struct DebriefView: View {
         .background(Theme.background)
         .navigationTitle("Session debrief")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let d = model.debriefs.first(where: { $0.id == debriefID }) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { sharing = DebriefShare.image(d, totals: totals(d), unit: unit).map { [$0] } } label: {
+                            Label("Share as image", systemImage: "photo")
+                        }
+                        Button { sharing = DebriefShare.pdf(d, totals: totals(d), unit: unit).map { [$0] } } label: {
+                            Label("Share as PDF", systemImage: "doc.richtext")
+                        }
+                    } label: { Image(systemName: "square.and.arrow.up") }
+                }
+            }
+        }
+        .sheet(isPresented: Binding(get: { sharing != nil }, set: { if !$0 { sharing = nil } })) {
+            ShareSheet(items: sharing ?? []).presentationDetents([.medium, .large])
+        }
         .sheet(item: $scheduling) { s in
             MoveSessionSheet(session: s, title: "Schedule next session") { date in
                 Task {
@@ -100,6 +118,8 @@ struct DebriefView: View {
                     tile("Avg loss", Fmt.percent(d.avgLossPct), "cutoff \(Fmt.percent(d.lossCutoffPct))")
                     tile("Reps", "\(d.totalReps) / \(d.repCap)", d.manual.isEmpty ? "session cap" : "session cap, incl. by hand")
                 }
+
+                totalsCard(totals(d))
 
                 Card {
                     HStack(alignment: .firstTextBaseline) {
@@ -191,6 +211,44 @@ struct DebriefView: View {
             }
             .padding()
             .id(refresh)
+        }
+    }
+
+    private func totals(_ d: SessionDebrief) -> SessionTotals { SessionTotals(d) { model.set($0) } }
+
+    @ViewBuilder
+    private func totalsCard(_ t: SessionTotals) -> some View {
+        if !t.sets.isEmpty || t.accessoryVolumeKg > 0 {
+            Card {
+                CardLabel(text: "Session totals")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                    tile("Volume", "\(unit.format(kg: unit.roundedToStep(kg: t.totalVolumeKg))) \(unit.rawValue)",
+                         t.accessoryVolumeKg > 0 ? "main \(unit.format(kg: unit.roundedToStep(kg: t.mainVolumeKg))) + accessories" : "load × reps")
+                    tile("Work", t.workJ > 0 ? String(format: "%.1f kJ", t.workJ / 1000) : "–", "on the bar, filmed reps")
+                    tile("Avg power", t.meanPowerW.map { String(format: "%.0f W", $0) } ?? "–",
+                         t.relative(t.meanPowerW).map { String(format: "%.2f W/kg", $0) } ?? "set body mass for W/kg")
+                    tile("Sets", "\(t.sets.count)", "\(t.sets.map(\.reps).reduce(0, +)) reps")
+                }
+                Divider().overlay(Theme.line)
+                HStack {
+                    Text("Set").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Load × reps").frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("Avg power").frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .font(.caption).foregroundStyle(Theme.muted)
+                ForEach(Array(t.sets.enumerated()), id: \.offset) { i, s in
+                    HStack {
+                        Text(t.sets.contains { $0.liftName != s.liftName } ? "\(i + 1) · \(s.liftName)" : "\(i + 1)")
+                            .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        Text("\(unit.format(kg: s.loadKg)) × \(s.reps)").frame(maxWidth: .infinity, alignment: .trailing)
+                        Text(s.meanPowerW.map { w in String(format: "%.0f W", w) + (t.relative(w).map { String(format: " · %.1f", $0) } ?? "") } ?? "by hand")
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .font(.subheadline.monospacedDigit())
+                }
+                Text("Power is the bar's mean concentric power; W/kg divides it by your body mass. Work adds up each filmed rep's power × time.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
         }
     }
 

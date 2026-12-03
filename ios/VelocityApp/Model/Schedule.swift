@@ -51,6 +51,12 @@ extension Program {
         var week = progress.week, day = progress.day
         var i = 0
         while week <= weeks && out.count < limit {
+            // Days done out of order this week aren't planned again.
+            if week == progress.week, (progress.doneDays ?? []).contains(day) {
+                day += 1
+                if day >= days.count { day = 0; week += 1 }
+                continue
+            }
             out.append(PlannedSession(key: sessionKey(ordinal: log.count + i), week: week, dayIndex: day, date: nil))
             i += 1; day += 1
             if day >= days.count { day = 0; week += 1 }

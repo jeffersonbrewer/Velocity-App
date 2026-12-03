@@ -123,8 +123,9 @@ extension AppModel {
         }
         var next = p.loadKg
         var reason: String?
-        if let last = done.last, let first = last.analysis.setMetrics?.reps.first?.meanVelocity {
-            let r = Prescriber.nextLoad(after: last.analysis.input.loadKg, firstRepMV: first, prescription: p, stepKg: u.toKg(u.step))
+        if let last = done.last, let m = last.analysis.setMetrics, !m.reps.isEmpty {
+            let r = Prescriber.nextLoad(after: last.analysis.input.loadKg, repMVs: m.reps.map(\.meanVelocity),
+                                        velocityLossPct: m.velocityLossPct, prescription: p, stepKg: u.toKg(u.step))
             next = round(r.loadKg); reason = r.reason
         }
         let todays = manualSets.filter { $0.exerciseID == lift.exerciseID && Calendar.current.isDateInToday($0.date) }
@@ -169,7 +170,7 @@ extension AppModel {
         var debrief = makeDebrief(plan, accessoryLog: accessoryLog)
         let others = plans.dropFirst().map { makeDebrief($0, accessoryLog: [:]) }
         debrief.otherLifts = others.isEmpty ? nil : others
-        let dayIndex = program.progress.day
+        let dayIndex = program.sessionDayIndex
         program.log.append(ProgramSessionLog(date: Date(), week: program.progress.week, dayIndex: dayIndex,
                                              deload: plan.week.isDeload, reading: readiness, dayName: plan.day.name))
         let u = unit
@@ -190,7 +191,9 @@ extension AppModel {
             }
             debrief.accessories = changes
         }
-        program.progress.finishSession(reading: readiness, weeks: program.weeks, daysPerWeek: program.days.count, repeatDay: repeatDay)
+        program.progress.finishSession(reading: readiness, weeks: program.weeks, daysPerWeek: program.days.count, repeatDay: repeatDay,
+                                       dayIndex: program.chosenDay)
+        program.chosenDay = nil
         self.program = program
         addNext(to: &debrief)
         debriefs.insert(debrief, at: 0)
@@ -201,7 +204,9 @@ extension AppModel {
 
     /// Skip the current session: logged as skipped, no debrief, no effect on readiness or deload checks.
     func skipSession() {
-        guard var program, let day = program.currentDay else { return }
+        guard var program else { return }
+        program.chosenDay = nil
+        guard let day = program.recommendedDay else { return }
         program.log.append(ProgramSessionLog(date: Date(), week: program.progress.week, dayIndex: program.progress.day,
                                              deload: program.progress.inResponsiveDeload || program.progress.week == program.weeks,
                                              reading: nil, skipped: true, dayName: day.name))

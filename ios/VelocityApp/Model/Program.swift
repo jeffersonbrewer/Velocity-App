@@ -80,7 +80,14 @@ struct Program: Codable, Hashable {
         return min(max(n / 7 + 1, 1), weeks)
     }
 
-    var currentDay: ProgramDay? { progress.finished || days.isEmpty ? nil : days[min(progress.day, days.count - 1)] }
+    /// A day the lifter picked for today instead of the recommended one; cleared when the session ends.
+    var chosenDay: Int?
+    /// The day of today's session: the one picked, else the plan's next.
+    var sessionDayIndex: Int { min(chosenDay ?? progress.day, max(days.count - 1, 0)) }
+
+    var currentDay: ProgramDay? { progress.finished || days.isEmpty ? nil : days[sessionDayIndex] }
+    /// The plan's next day, whatever was picked for today.
+    var recommendedDay: ProgramDay? { progress.finished || days.isEmpty ? nil : days[min(progress.day, days.count - 1)] }
 
     func weekPlans(for day: ProgramDay) -> [WeekPlan] { weekPlans(for: day.lifts[0]) }
 
