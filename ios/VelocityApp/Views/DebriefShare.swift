@@ -6,6 +6,7 @@ import VelocityCore
 struct DebriefShareCard: View {
     let debrief: SessionDebrief
     let totals: SessionTotals
+    var trend: [SessionTrendPoint] = []
     let unit: WeightUnit
 
     private var lifts: [SessionDebrief] { [debrief] + (debrief.otherLifts ?? []) }
@@ -20,6 +21,15 @@ struct DebriefShareCard: View {
                 if let r = d.readiness {
                     Text("Readiness: \(r.rawValue)\(d.readinessDelta.map { String(format: " (%+.2f m/s vs profile)", $0) } ?? "")")
                         .font(.subheadline).foregroundStyle(Theme.muted)
+                }
+            }
+
+            if totals.sets.contains(where: { !$0.repMVs.isEmpty }) {
+                box {
+                    Text("Velocity by set").font(.headline).foregroundStyle(.white)
+                    SessionVelocityChart(sets: totals.sets, unit: unit, height: 170)
+                    Text("Bars: set average · dots: each rep in order\(totals.sets.contains { $0.zone != nil } ? " · green: target zone" : "")")
+                        .font(.caption2).foregroundStyle(Theme.muted)
                 }
             }
 
@@ -40,6 +50,10 @@ struct DebriefShareCard: View {
                 if totals.workJ > 0 { line("Work on the bar", String(format: "%.1f kJ", totals.workJ / 1000)) }
                 if let p = totals.meanPowerW {
                     line("Avg power", String(format: "%.0f W", p) + (totals.relative(p).map { String(format: " · %.2f W/kg", $0) } ?? ""))
+                }
+                if trend.count >= 2 {
+                    Text("Last \(trend.count) sessions of this lift").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                    SessionTrendCharts(points: trend, unit: unit, height: 70)
                 }
                 ForEach(Array(totals.sets.enumerated()), id: \.offset) { i, s in
                     line("Set \(i + 1)\(lifts.count > 1 ? " · \(s.liftName)" : "")",
@@ -90,16 +104,16 @@ enum DebriefShare {
     }
 
     @MainActor
-    private static func renderer(_ d: SessionDebrief, totals: SessionTotals, unit: WeightUnit) -> ImageRenderer<some View> {
-        let r = ImageRenderer(content: DebriefShareCard(debrief: d, totals: totals, unit: unit).environment(\.colorScheme, .dark))
+    private static func renderer(_ d: SessionDebrief, totals: SessionTotals, trend: [SessionTrendPoint], unit: WeightUnit) -> ImageRenderer<some View> {
+        let r = ImageRenderer(content: DebriefShareCard(debrief: d, totals: totals, trend: trend, unit: unit).environment(\.colorScheme, .dark))
         r.scale = 3
         return r
     }
 
     /// A PNG file of the summary, or nil if it couldn't be drawn.
     @MainActor
-    static func image(_ d: SessionDebrief, totals: SessionTotals, unit: WeightUnit) -> URL? {
-        guard let img = renderer(d, totals: totals, unit: unit).uiImage, let data = img.pngData() else { return nil }
+    static func image(_ d: SessionDebrief, totals: SessionTotals, trend: [SessionTrendPoint] = [], unit: WeightUnit) -> URL? {
+        guard let img = renderer(d, totals: totals, trend: trend, unit: unit).uiImage, let data = img.pngData() else { return nil }
         let url = fileURL(d, ext: "png")
         do { try data.write(to: url, options: .atomic) } catch { return nil }
         return url
@@ -107,10 +121,10 @@ enum DebriefShare {
 
     /// A one-page PDF of the summary, or nil if it couldn't be drawn.
     @MainActor
-    static func pdf(_ d: SessionDebrief, totals: SessionTotals, unit: WeightUnit) -> URL? {
+    static func pdf(_ d: SessionDebrief, totals: SessionTotals, trend: [SessionTrendPoint] = [], unit: WeightUnit) -> URL? {
         let url = fileURL(d, ext: "pdf")
         var ok = false
-        renderer(d, totals: totals, unit: unit).render { size, draw in
+        renderer(d, totals: totals, trend: trend, unit: unit).render { size, draw in
             var box = CGRect(origin: .zero, size: size)
             guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else { return }
             ctx.beginPDFPage(nil)

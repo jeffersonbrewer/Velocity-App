@@ -31,10 +31,10 @@ struct DebriefView: View {
             if let d = model.debriefs.first(where: { $0.id == debriefID }) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { sharing = DebriefShare.image(d, totals: totals(d), unit: unit).map { [$0] } } label: {
+                        Button { sharing = DebriefShare.image(d, totals: totals(d), trend: trendPoints(d), unit: unit).map { [$0] } } label: {
                             Label("Share as image", systemImage: "photo")
                         }
-                        Button { sharing = DebriefShare.pdf(d, totals: totals(d), unit: unit).map { [$0] } } label: {
+                        Button { sharing = DebriefShare.pdf(d, totals: totals(d), trend: trendPoints(d), unit: unit).map { [$0] } } label: {
                             Label("Share as PDF", systemImage: "doc.richtext")
                         }
                     } label: { Image(systemName: "square.and.arrow.up") }
@@ -106,6 +106,16 @@ struct DebriefView: View {
                     }
                 }
 
+                let t = totals(d)
+                if t.sets.contains(where: { !$0.repMVs.isEmpty }) {
+                    Card {
+                        CardLabel(text: "Velocity by set")
+                        SessionVelocityChart(sets: t.sets, unit: unit)
+                        Text("Bars are each set's average rep velocity; dots are the reps in order\(t.sets.contains { $0.zone != nil } ? "; green is the target zone" : "").\(t.sets.contains { !$0.filmed } ? " Sets logged by hand aren't shown." : "")")
+                            .font(.caption).foregroundStyle(Theme.muted)
+                    }
+                }
+
                 // The numbers
                 CardLabel(text: "The numbers\(d.otherLifts == nil ? "" : " · \(d.liftName)")").padding(.top, 6)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
@@ -119,7 +129,7 @@ struct DebriefView: View {
                     tile("Reps", "\(d.totalReps) / \(d.repCap)", d.manual.isEmpty ? "session cap" : "session cap, incl. by hand")
                 }
 
-                totalsCard(totals(d))
+                totalsCard(t, trend: trendPoints(d))
 
                 Card {
                     HStack(alignment: .firstTextBaseline) {
@@ -216,8 +226,20 @@ struct DebriefView: View {
 
     private func totals(_ d: SessionDebrief) -> SessionTotals { SessionTotals(d) { model.set($0) } }
 
+    /// Volume and work for the last 8 sessions of this main lift, up to and including this one.
+    private func trendPoints(_ d: SessionDebrief) -> [SessionTrendPoint] {
+        model.debriefs
+            .filter { $0.exerciseID == d.exerciseID && $0.date <= d.date }
+            .sorted { $0.date < $1.date }
+            .suffix(8)
+            .map { o in
+                let t = totals(o)
+                return SessionTrendPoint(date: o.date, volumeKg: t.totalVolumeKg, workJ: t.workJ, isThis: o.id == d.id)
+            }
+    }
+
     @ViewBuilder
-    private func totalsCard(_ t: SessionTotals) -> some View {
+    private func totalsCard(_ t: SessionTotals, trend: [SessionTrendPoint]) -> some View {
         if !t.sets.isEmpty || t.accessoryVolumeKg > 0 {
             Card {
                 CardLabel(text: "Session totals")
@@ -228,6 +250,14 @@ struct DebriefView: View {
                     tile("Avg power", t.meanPowerW.map { String(format: "%.0f W", $0) } ?? "–",
                          t.relative(t.meanPowerW).map { String(format: "%.2f W/kg", $0) } ?? "set body mass for W/kg")
                     tile("Sets", "\(t.sets.count)", "\(t.sets.map(\.reps).reduce(0, +)) reps")
+                }
+                Divider().overlay(Theme.line)
+                if trend.count >= 2 {
+                    Text("Last \(trend.count) sessions of this lift")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                    SessionTrendCharts(points: trend, unit: unit)
+                } else {
+                    Text("Volume and work trends start after your next session of this lift.").font(.caption).foregroundStyle(Theme.muted)
                 }
                 Divider().overlay(Theme.line)
                 HStack {

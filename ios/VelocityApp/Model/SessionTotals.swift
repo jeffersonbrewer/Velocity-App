@@ -12,6 +12,11 @@ struct SessionTotals {
         /// Average of the reps' mean concentric power on the bar (W). Nil for sets logged by hand.
         var meanPowerW: Double?
         var filmed: Bool
+        /// Each rep's mean concentric velocity in order (m/s). Empty for sets logged by hand.
+        var repMVs: [Double] = []
+        /// The set's target mean-velocity zone, when it had one.
+        var zone: ClosedRange<Double>?
+        var avgMV: Double? { repMVs.isEmpty ? nil : repMVs.reduce(0, +) / Double(repMVs.count) }
     }
 
     var sets: [SetLine] = []
@@ -39,7 +44,9 @@ struct SessionTotals {
                 guard let m = s.analysis.setMetrics, m.repCount > 0 else { continue }
                 let load = s.analysis.input.loadKg
                 lines.append(SetLine(liftName: lift.liftName, loadKg: load, reps: m.repCount,
-                                     meanPowerW: m.reps.isEmpty ? nil : m.meanPower, filmed: true))
+                                     meanPowerW: m.reps.isEmpty ? nil : m.meanPower, filmed: true,
+                                     repMVs: m.reps.map(\.meanVelocity).filter(\.isFinite),
+                                     zone: s.analysis.input.targetMeanVelocity))
                 mainVolumeKg += load * Double(m.repCount)
                 for r in m.reps where r.meanPower.isFinite && r.concentricDuration.isFinite {
                     workJ += r.meanPower * r.concentricDuration
