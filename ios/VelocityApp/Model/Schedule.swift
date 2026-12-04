@@ -176,7 +176,7 @@ extension AppModel {
         notes.append("Planned by Velocity. Moving or skipping the session in the app updates this event.")
         let minutes = program?.schedule?.sessionMinutes ?? 75
         let reminder = program?.schedule?.reminderMinutes ?? 60
-        let id = CalendarSync.shared.upsert(id: program?.calendar.eventIDs[s.key], title: "Velocity: \(day.name) · \(lift)",
+        let id = CalendarSync.shared.upsert(id: program?.calendar.eventIDs[s.key], title: "Velocity: \(clientName.map { "\($0) · " } ?? "")\(day.name) · \(lift)",
                                             start: date, minutes: minutes, notes: notes.joined(separator: "\n"),
                                             reminderMinutes: reminder)
         if let id { program?.calendar.eventIDs[s.key] = id }

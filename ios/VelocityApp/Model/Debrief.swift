@@ -14,14 +14,13 @@ struct ManualSet: Codable, Hashable, Identifiable {
 }
 
 enum ManualSetStore {
-    static var url: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("manual-sets.json")
-    }
-    static func load() -> [ManualSet] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
+    static func url(_ root: URL) -> URL { root.appendingPathComponent("manual-sets.json") }
+    static func load(_ root: URL) -> [ManualSet] {
+        guard let data = try? Data(contentsOf: url(root)) else { return [] }
         return (try? JSONDecoder().decode([ManualSet].self, from: data)) ?? []
     }
-    static func save(_ s: [ManualSet]) {
+    static func save(_ s: [ManualSet], _ root: URL) {
+        let url = url(root)
         guard let data = try? JSONEncoder().encode(s) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
@@ -90,14 +89,13 @@ struct SessionDebrief: Codable, Hashable, Identifiable {
 }
 
 enum DebriefStore {
-    static var url: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("debriefs.json")
-    }
-    static func load() -> [SessionDebrief] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
+    static func url(_ root: URL) -> URL { root.appendingPathComponent("debriefs.json") }
+    static func load(_ root: URL) -> [SessionDebrief] {
+        guard let data = try? Data(contentsOf: url(root)) else { return [] }
         return (try? JSONDecoder().decode([SessionDebrief].self, from: data)) ?? []
     }
-    static func save(_ d: [SessionDebrief]) {
+    static func save(_ d: [SessionDebrief], _ root: URL) {
+        let url = url(root)
         guard let data = try? JSONEncoder().encode(d) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)

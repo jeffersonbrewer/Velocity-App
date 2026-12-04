@@ -31,10 +31,10 @@ struct DebriefView: View {
             if let d = model.debriefs.first(where: { $0.id == debriefID }) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { sharing = DebriefShare.image(d, totals: totals(d), trend: trendPoints(d), unit: unit).map { [$0] } } label: {
+                        Button { sharing = DebriefShare.image(d, totals: totals(d), trend: trendPoints(d), unit: unit, athlete: model.clientName).map { [$0] } } label: {
                             Label("Share as image", systemImage: "photo")
                         }
-                        Button { sharing = DebriefShare.pdf(d, totals: totals(d), trend: trendPoints(d), unit: unit).map { [$0] } } label: {
+                        Button { sharing = DebriefShare.pdf(d, totals: totals(d), trend: trendPoints(d), unit: unit, athlete: model.clientName).map { [$0] } } label: {
                             Label("Share as PDF", systemImage: "doc.richtext")
                         }
                     } label: { Image(systemName: "square.and.arrow.up") }

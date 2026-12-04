@@ -8,6 +8,8 @@ struct DebriefShareCard: View {
     let totals: SessionTotals
     var trend: [SessionTrendPoint] = []
     let unit: WeightUnit
+    /// The client's name when a coach shares an athlete's session.
+    var athlete: String? = nil
 
     private var lifts: [SessionDebrief] { [debrief] + (debrief.otherLifts ?? []) }
 
@@ -15,6 +17,7 @@ struct DebriefShareCard: View {
         let d = debrief
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
+                if let athlete { Text(athlete).font(.headline).foregroundStyle(.white) }
                 Text("\(d.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year())) · \(d.dayName) · Week \(d.week) of \(d.weeks)")
                     .font(.footnote).foregroundStyle(Theme.muted)
                 Text(DebriefText.verdict(d)).font(.title3.weight(.bold)).foregroundStyle(.white)
@@ -95,36 +98,36 @@ struct DebriefShareCard: View {
 }
 
 enum DebriefShare {
-    private static func fileURL(_ d: SessionDebrief, ext: String) -> URL {
+    private static func fileURL(_ d: SessionDebrief, ext: String, athlete: String?) -> URL {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
-        let name = "Velocity session \(f.string(from: d.date)) \(d.dayName).\(ext)".replacingOccurrences(of: "/", with: "-")
+        let name = "Velocity session \(athlete.map { "\($0) " } ?? "")\(f.string(from: d.date)) \(d.dayName).\(ext)".replacingOccurrences(of: "/", with: "-")
         return FileManager.default.temporaryDirectory.appendingPathComponent(name)
     }
 
     @MainActor
-    private static func renderer(_ d: SessionDebrief, totals: SessionTotals, trend: [SessionTrendPoint], unit: WeightUnit) -> ImageRenderer<some View> {
-        let r = ImageRenderer(content: DebriefShareCard(debrief: d, totals: totals, trend: trend, unit: unit).environment(\.colorScheme, .dark))
+    private static func renderer(_ d: SessionDebrief, totals: SessionTotals, trend: [SessionTrendPoint], unit: WeightUnit, athlete: String?) -> ImageRenderer<some View> {
+        let r = ImageRenderer(content: DebriefShareCard(debrief: d, totals: totals, trend: trend, unit: unit, athlete: athlete).environment(\.colorScheme, .dark))
         r.scale = 3
         return r
     }
 
     /// A PNG file of the summary, or nil if it couldn't be drawn.
     @MainActor
-    static func image(_ d: SessionDebrief, totals: SessionTotals, trend: [SessionTrendPoint] = [], unit: WeightUnit) -> URL? {
-        guard let img = renderer(d, totals: totals, trend: trend, unit: unit).uiImage, let data = img.pngData() else { return nil }
-        let url = fileURL(d, ext: "png")
+    static func image(_ d: SessionDebrief, totals: SessionTotals, trend: [SessionTrendPoint] = [], unit: WeightUnit, athlete: String? = nil) -> URL? {
+        guard let img = renderer(d, totals: totals, trend: trend, unit: unit, athlete: athlete).uiImage, let data = img.pngData() else { return nil }
+        let url = fileURL(d, ext: "png", athlete: athlete)
         do { try data.write(to: url, options: .atomic) } catch { return nil }
         return url
     }
 
     /// A one-page PDF of the summary, or nil if it couldn't be drawn.
     @MainActor
-    static func pdf(_ d: SessionDebrief, totals: SessionTotals, trend: [SessionTrendPoint] = [], unit: WeightUnit) -> URL? {
-        let url = fileURL(d, ext: "pdf")
+    static func pdf(_ d: SessionDebrief, totals: SessionTotals, trend: [SessionTrendPoint] = [], unit: WeightUnit, athlete: String? = nil) -> URL? {
+        let url = fileURL(d, ext: "pdf", athlete: athlete)
         var ok = false
-        renderer(d, totals: totals, trend: trend, unit: unit).render { size, draw in
+        renderer(d, totals: totals, trend: trend, unit: unit, athlete: athlete).render { size, draw in
             var box = CGRect(origin: .zero, size: size)
             guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else { return }
             ctx.beginPDFPage(nil)

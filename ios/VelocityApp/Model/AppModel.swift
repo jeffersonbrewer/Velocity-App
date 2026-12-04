@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import VelocityCore
 
-enum AppTab: Hashable { case today, history, program, settings }
+enum AppTab: Hashable { case today, history, program, athletes, settings }
 
 /// Whether a set counts toward the strength profile.
 enum SetType: String, CaseIterable, Identifiable, Codable {
@@ -56,7 +56,7 @@ final class AppModel {
     var sets: [AnalyzedSet] = []
     var prefs: [String: ExercisePrefs] = [:] { didSet { savePrefs() } }
     var currentExerciseID: String {
-        didSet { UserDefaults.standard.set(currentExerciseID, forKey: SettingsKey.lastExercise) }
+        didSet { AthleteSettingsFile.update(root) { $0.lastExercise = currentExerciseID } }
     }
     var loaded = false
     /// Type for the next set recorded or analyzed. Stays until changed, so a whole ramp can be tagged.
@@ -70,20 +70,37 @@ final class AppModel {
     var rest: RestTimerState?
     var selectedTab: AppTab = .today
     /// The training block being followed, if any.
-    var program: Program? = ProgramStore.load() { didSet { ProgramStore.save(program) } }
+    var program: Program? { didSet { ProgramStore.save(program, root) } }
     /// Debriefs of finished program sessions, newest first.
-    var debriefs: [SessionDebrief] = DebriefStore.load() { didSet { DebriefStore.save(debriefs) } }
+    var debriefs: [SessionDebrief] { didSet { DebriefStore.save(debriefs, root) } }
     /// Main-lift sets logged by hand (no video), for when the camera can't track.
-    var manualSets: [ManualSet] = ManualSetStore.load() { didSet { ManualSetStore.save(manualSets) } }
+    var manualSets: [ManualSet] { didSet { ManualSetStore.save(manualSets, root) } }
 
+    /// The athlete's data folder. Everything this model saves goes here, so a set still being
+    /// analyzed when the coach switches athletes lands with the athlete who lifted it.
+    let root: URL
     let store: SetStore
+    /// Owns the athlete list, backups and switching.
+    weak var coach: Coach?
+    /// The client this model is for (nil for the phone's owner), shown in Calendar events.
+    var clientName: String?
 
-    init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        store = SetStore(folder: support.appendingPathComponent("Sets", isDirectory: true))
-        currentExerciseID = UserDefaults.standard.string(forKey: SettingsKey.lastExercise) ?? "trap_bar_deadlift"
-        if let data = UserDefaults.standard.data(forKey: SettingsKey.exercisePrefs),
-           let p = try? JSONDecoder().decode([String: ExercisePrefs].self, from: data) {
+    init(root: URL = AthleteFolders.support) {
+        self.root = root
+        store = SetStore(folder: root.appendingPathComponent("Sets", isDirectory: true))
+        program = ProgramStore.load(root)
+        debriefs = DebriefStore.load(root)
+        manualSets = ManualSetStore.load(root)
+        let file = AthleteSettingsFile.load(root)
+        let isOwnerFolder = root.standardizedFileURL == AthleteFolders.support.standardizedFileURL
+        // Before 0.22 the lifter's exercise settings and last exercise lived in UserDefaults.
+        currentExerciseID = file.lastExercise
+            ?? (isOwnerFolder ? UserDefaults.standard.string(forKey: SettingsKey.lastExercise) : nil)
+            ?? "trap_bar_deadlift"
+        if let p = file.prefs {
+            prefs = p
+        } else if isOwnerFolder, let data = UserDefaults.standard.data(forKey: SettingsKey.exercisePrefs),
+                  let p = try? JSONDecoder().decode([String: ExercisePrefs].self, from: data) {
             prefs = p
         }
         let store = self.store
@@ -164,6 +181,11 @@ final class AppModel {
 
     /// The exercise's profile from its Profile test and Max single sets only.
     func profile(for id: String) -> StrengthProfile {
+        AppModel.profile(for: id, sets: sets, editedMvt: prefs(for: id).editedMvt)
+    }
+
+    /// A profile from any athlete's sets, for the coach's athlete list.
+    static func profile(for id: String, sets: [AnalyzedSet], editedMvt: Double?) -> StrengthProfile {
         let ex = ExerciseCatalog.exercise(id: id)
         let tagged: [ProfileSet] = sets.compactMap { s in
             guard s.exerciseID == id, s.setType != .working, let m = s.analysis.setMetrics, m.repCount > 0 else { return nil }
@@ -171,7 +193,7 @@ final class AppModel {
                               slowestMeanVelocity: m.reps.map(\.meanVelocity).min() ?? m.bestMeanVelocity,
                               isMaxSingle: s.setType == .maxSingle)
         }
-        return StrengthProfile.build(sets: tagged, defaultMvt: ex?.defaultMvt, editedMvt: prefs(for: id).editedMvt,
+        return StrengthProfile.build(sets: tagged, defaultMvt: ex?.defaultMvt, editedMvt: editedMvt,
                                      allowsOneRm: ex?.allowsOneRm ?? true)
     }
 
@@ -214,9 +236,8 @@ final class AppModel {
     }
 
     private func savePrefs() {
-        if let data = try? JSONEncoder().encode(prefs) {
-            UserDefaults.standard.set(data, forKey: SettingsKey.exercisePrefs)
-        }
+        let p = prefs
+        AthleteSettingsFile.update(root) { $0.prefs = p }
     }
 }
 

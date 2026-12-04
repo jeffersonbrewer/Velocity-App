@@ -13,6 +13,10 @@ struct BackupFile: Codable {
     var manualSets: [ManualSet]
     var prefs: [String: ExercisePrefs]
     var settings: BackupSettings
+    /// Every athlete on the phone (0.22+); nil in older backups.
+    var athletes: [Athlete]? = nil
+    /// Each client's data; the owner's is the top level above. Nil in older backups.
+    var clients: [AthleteData]? = nil
 }
 
 /// The app settings worth keeping across a reinstall.
@@ -154,52 +158,16 @@ enum BackupStore {
 }
 
 extension AppModel {
-    /// A snapshot of everything, taken on the main thread so it matches what's on screen.
-    @MainActor
-    func backupSnapshot() -> BackupFile {
-        BackupFile(created: Date(),
-                   appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?",
-                   sets: sets.map(\.record), program: program, debriefs: debriefs, manualSets: manualSets,
-                   prefs: prefs, settings: .current())
-    }
-
-    /// Back up now. Encoding and writing happen off the main thread.
+    /// Back up every athlete now (the coach owns backups).
     @MainActor
     @discardableResult
     func backUp() async throws -> URL {
-        let snap = backupSnapshot()
-        return try await Task.detached(priority: .utility) {
-            let data = try BackupStore.encoder.encode(snap)
-            return try BackupStore.write(data, date: snap.created)
-        }.value
+        guard let coach else { throw CocoaError(.fileWriteUnknown) }
+        return try await coach.backUp()
     }
 
-    /// Back up when there's data and the last backup is older than `minInterval`.
     @MainActor
     func autoBackup(minInterval: TimeInterval = 15 * 60) {
-        guard loaded, !(sets.isEmpty && program == nil && debriefs.isEmpty) else { return }
-        let last = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: BackupStore.lastBackupKey))
-        guard Date().timeIntervalSince(last) >= minInterval else { return }
-        Task { try? await backUp() }
-    }
-
-    /// Replace everything on this phone with a backup. The current data is backed up first.
-    @MainActor
-    func restore(_ b: BackupFile) async throws {
-        if !(sets.isEmpty && program == nil && debriefs.isEmpty) { try await backUp() }
-        let records = b.sets
-        let store = self.store
-        let restored: [AnalyzedSet] = try await Task.detached(priority: .userInitiated) {
-            for old in store.loadAll() { store.delete(old.id) }
-            for r in records { try store.save(r) }
-            return records.compactMap(AnalyzedSet.init(record:)).sorted { $0.date > $1.date }
-        }.value
-        b.settings.apply()
-        sets = restored
-        prefs = b.prefs
-        program = b.program
-        debriefs = b.debriefs
-        manualSets = b.manualSets
-        if let id = b.settings.strings[SettingsKey.lastExercise] { currentExerciseID = id }
+        coach?.autoBackup(minInterval: minInterval)
     }
 }

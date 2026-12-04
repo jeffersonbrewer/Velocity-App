@@ -114,14 +114,13 @@ struct Program: Codable, Hashable {
 
 /// Stores the program in one JSON file.
 enum ProgramStore {
-    static var url: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("program.json")
-    }
-    static func load() -> Program? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+    static func url(_ root: URL) -> URL { root.appendingPathComponent("program.json") }
+    static func load(_ root: URL) -> Program? {
+        guard let data = try? Data(contentsOf: url(root)) else { return nil }
         return try? JSONDecoder().decode(Program.self, from: data)
     }
-    static func save(_ p: Program?) {
+    static func save(_ p: Program?, _ root: URL) {
+        let url = url(root)
         if let p, let data = try? JSONEncoder().encode(p) {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)

@@ -4,6 +4,7 @@ import VelocityCore
 struct SettingsView: View {
     var showsDone = true
     @Environment(\.dismiss) private var dismiss
+    @Environment(Coach.self) private var coach
     @AppStorage(SettingsKey.unit) private var unitRaw = WeightUnit.lb.rawValue
     @AppStorage(SettingsKey.bodyMassKg) private var bodyMassKg = 0.0
     @AppStorage(SettingsKey.velocityLossCutoff) private var lossCutoff = 20.0
@@ -30,7 +31,9 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     BodyMassField(bodyMassKg: $bodyMassKg, unit: unit)
-                } header: { Text("You") }
+                } header: { Text(coach.isCoaching ? "Athlete: \(coach.active.name)" : "You") } footer: {
+                    if coach.isCoaching { Text("Body mass belongs to the athlete you're training. Units and the settings below are for this phone.") }
+                }
 
                 Section {
                     Stepper(value: $lossCutoff, in: 0...50, step: 5) {
