@@ -28,7 +28,7 @@ enum AthleteFolders {
 }
 
 /// Per-athlete values kept in the athlete's folder: body mass, last exercise and each exercise's settings.
-struct AthleteSettings: Codable, Hashable {
+struct AthleteSettings: Codable {
     var bodyMassKg: Double?
     var lastExercise: String?
     var prefs: [String: ExercisePrefs]?
