@@ -213,7 +213,9 @@ final class AppModel {
     func prefs(for id: String) -> ExercisePrefs {
         if let p = prefs[id] { return p }
         // A new exercise starts from the last load used on any exercise.
-        return ExercisePrefs(loadKg: sets.first?.analysis.input.loadKg ?? 60)
+        // With no sets yet (a new athlete), start at 60 kg on the plate step: 135 lb, not 132.28.
+        let unit = WeightUnit(rawValue: UserDefaults.standard.string(forKey: SettingsKey.unit) ?? "lb") ?? .lb
+        return ExercisePrefs(loadKg: sets.first?.analysis.input.loadKg ?? (unit == .lb ? unit.toKg(135) : 60))
     }
 
     func lossCutoff(for id: String) -> Double? {
